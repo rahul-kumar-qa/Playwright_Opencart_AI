@@ -2,17 +2,10 @@ import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
 import { cart as cartData } from '../../testdata/fakestore_api_data.json';
-import { expectPositiveId, expectResponseSchema, expectSortedIds } from '../../utils/apiAssertions';
+import { expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
+import { createCartPayload, type Cart } from './resource-data';
 
 dotenv.config({ quiet: true });
-
-/** Fields from a cart response used by the tests to check ownership, filtering, and quantities. */
-type Cart = {
-    id: number;
-    userId: number;
-    date: string;
-    products: { productId: number; quantity: number }[];
-};
 
 function expectCartFields(cart: Cart, label: string): void {
     expect(cart, `${label} should include a date and products array`).toMatchObject({
@@ -33,11 +26,7 @@ test.describe('Fake Store Carts API Tests', () => {
     const startDate = process.env.START_DATE;
     const endDate = process.env.END_DATE;
     // Pair the configured IDs with the fixture's fixed date and quantities for repeatable requests.
-    const createPayload = {
-        userId,
-        date: cartData.date,
-        products: [{ productId, quantity: cartData.quantity }],
-    };
+    const createPayload = createCartPayload(userId, productId);
     const updatePayload = {
         ...createPayload,
         products: [{ productId, quantity: cartData.updatedQuantity }],
@@ -150,46 +139,5 @@ test.describe('Fake Store Carts API Tests', () => {
         const cart: Cart = await response.json();
         expect(cart, 'Delete response should identify the requested cart').toMatchObject({ id: cartId });
         expectCartFields(cart, 'Deleted cart');
-    });
-
-    // Validate the full GET response, including each item in the products array.
-    test('GET - Validate cart response schema @master @regression @api', async ({ request }) => {
-        const response = await request.get(Routes.GET_CART_BY_ID.replace('{id}', String(cartId)));
-        expect(response.status(), 'Cart schema request should return HTTP 200').toBe(200);
-        expectResponseSchema('cart', await response.json());
-    });
-
-    // Carry the created cart's ID and returned product lines through the simulated workflow.
-    test('Cart create, update, and delete workflow @master @regression @end-to-end @api', async ({ request }) => {
-        const createdCart = await test.step('Create a cart and capture its details', async () => {
-            const response = await request.post(Routes.CREATE_CART, { data: createPayload });
-            expect(response.status(), 'Cart creation should return HTTP 201').toBe(201);
-
-            const cart: Cart = await response.json();
-            expect(cart, 'Created cart should echo the submitted user ID and products').toMatchObject(createPayload);
-            expectPositiveId(cart.id, 'Generated cart ID');
-            return cart;
-        });
-
-        await test.step('Update the product quantity using the generated cart ID', async () => {
-            // Keep the returned cart details and change the quantity for the selected product.
-            const updatedCart = {
-                userId: createdCart.userId,
-                date: createdCart.date,
-                products: createdCart.products.map((item) => item.productId === productId
-                    ? { ...item, quantity: cartData.updatedQuantity }
-                    : item),
-            };
-            const route = Routes.UPDATE_CART.replace('{id}', String(createdCart.id));
-            const response = await request.put(route, { data: updatedCart });
-            expect(response.status(), `Updating generated cart ${createdCart.id} should return HTTP 200`).toBe(200);
-            expect(await response.json(), 'Updated cart should echo the changed quantity')
-                .toMatchObject({ id: createdCart.id, ...updatedCart });
-        });
-
-        await test.step('Delete the cart using the generated ID', async () => {
-            const response = await request.delete(Routes.DELETE_CART.replace('{id}', String(createdCart.id)));
-            expect(response.status(), `Deleting generated cart ${createdCart.id} should return HTTP 200`).toBe(200);
-        });
     });
 });

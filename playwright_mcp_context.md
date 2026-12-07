@@ -141,6 +141,39 @@ The folders below are the **generic target layout**. Not every project needs eve
 └── utils/                        # Reusable utility classes/functions (data generation, data reading, DB client, fixed test fixtures, reporting, etc.)
 ```
 
+## OpenCart test suite
+
+```text
+tests/
+├── web/                          # 12 tests
+│   ├── add-to-cart.spec.ts
+│   ├── end-to-end-shopping.spec.ts
+│   ├── invalid-login.spec.ts
+│   ├── login-data-driven.spec.ts  # All five login data rows
+│   ├── logout.spec.ts
+│   ├── product-search.spec.ts
+│   ├── registration.spec.ts
+│   └── valid-login.spec.ts
+├── api/                          # 36 tests
+│   ├── auth.spec.ts
+│   ├── carts.spec.ts
+│   ├── cart-crud-workflow.spec.ts
+│   ├── products.spec.ts
+│   ├── product-crud-workflow.spec.ts
+│   ├── users.spec.ts
+│   ├── user-crud-workflow.spec.ts
+│   ├── schema-validation.spec.ts  # Cart, product, and user response schemas
+│   └── resource-data.ts          # Shared request payloads and response types
+└── db/                           # 1 test
+    └── customer-registration-verification.spec.ts
+```
+
+The database test keeps storefront registration, Admin verification, MySQL assertions, and cleanup in one workflow. The three API CRUD workflows each carry the generated ID through a single test. Individual API endpoint tests remain in the resource specs.
+
+Use `npm run test:master` for all 49 tests, or `npm run test:master -- --list` for discovery. Run by layer with `test:web`, `test:api`, or `test:db`. The `test:sanity`, `test:regression`, `test:e2e`, and `test:datadriven` scripts select their corresponding tags. To run a single spec, pass its path to Playwright, for example `npx playwright test tests/web/valid-login.spec.ts`.
+
+Reports are written to `reports/index.html` (Playwright HTML), `reports/results.xml` (JUnit), `custom-report/report_*.html` (custom HTML), and `allure-results/` (Allure results). The list reporter writes results to the console.
+
 **Where new files go:**
 
 | Artifact                    | Location                       | File naming                                |
@@ -400,6 +433,7 @@ Never modify application behavior to accommodate an incorrect test.
 
 # 8. Web Test Conventions (`tests/web/`)
 
+- Keep standalone storefront scenarios in dedicated specs and all data-driven login cases in `login-data-driven.spec.ts`.
 - **Import the custom fixtures, never `@playwright/test` directly:** `import { test, expect } from '../../fixtures/pageFixtures'`
 - Optional JSDoc-style header comment: `Test Case`, `Tags`, `Steps`.
 
@@ -718,7 +752,7 @@ Rules:
 
 - **Import from `@playwright/test` directly** (API tests do NOT use the custom Web page fixtures): `import { test, expect } from '@playwright/test';`
 - Import the project's random-data utility and call `dotenv.config()` at the top of the spec.
-- Group tests in `test.describe('<ApiName> API Tests', () => { ... })` (use `test.describe.serial` for sequential CRUD workflows).
+- Group individual endpoint tests in the corresponding resource spec. Keep each dependent CRUD workflow in its own spec and a single test, with a `test.step` for each operation. Place Fake Store response schema tests in `schema-validation.spec.ts`.
 - Declare env-driven config constants at the top of the describe block:
   - `const BASE_URL = process.env.API_BASE_URL || '<project default>';`
   - Resource IDs, limits, date ranges, and credentials similarly, sourced from `.env` or the test prompt.
@@ -822,6 +856,7 @@ ADMIN_PASSWORD
 - **DML operations:** place inserts/updates/deletes where the framework already does (e.g., inside the test with a matching validation).
 - **Data validation:** validate database state by executing queries and asserting on the returned rows.
 - **Cleanup:** remove any rows created by the test (delete after validation) so tests are repeatable, unless the scenario explicitly requires persisted data.
+- Keep dependent registration, Admin, database, and cleanup steps in the same test so they share the generated customer record.
 - **Connection management:** let the DB client utility manage the connection lifecycle; do not add parallel/duplicate connection logic.
 
 Do not assume:
