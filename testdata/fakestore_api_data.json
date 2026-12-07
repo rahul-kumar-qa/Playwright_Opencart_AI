@@ -1,0 +1,45 @@
+{
+    "product": {
+        "create": {
+            "title": "Playwright Desk Lamp",
+            "price": 19.95,
+            "description": "An adjustable desk lamp for the product API tests.",
+            "category": "electronics",
+            "image": "https://example.com/fixtures/desk-lamp.png"
+        },
+        "update": {
+            "title": "Playwright Adjustable Desk Lamp",
+            "price": 24.95
+        }
+    },
+    "user": {
+        "create": {
+            "email": "playwright-customer@example.com",
+            "username": "playwright-test-customer",
+            "name": {
+                "firstname": "Avery",
+                "lastname": "Taylor"
+            },
+            "address": {
+                "city": "Test City",
+                "street": "Test Street",
+                "number": 24,
+                "zipcode": "00000",
+                "geolocation": {
+                    "lat": "20.0",
+                    "long": "30.0"
+                }
+            },
+            "phone": "555-0100"
+        },
+        "update": {
+            "email": "playwright-customer-updated@example.com",
+            "phone": "555-0101"
+        }
+    },
+    "cart": {
+        "date": "2020-03-02",
+        "quantity": 1,
+        "updatedQuantity": 5
+    }
+}
