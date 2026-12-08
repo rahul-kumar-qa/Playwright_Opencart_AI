@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
-import { expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
+import { expectApiStatus, expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
 import { userPayloads } from './resource-data';
 
 dotenv.config({ quiet: true });
@@ -31,7 +31,7 @@ test.describe('Fake Store Users API Tests', () => {
     // GET
     test('GET - All users @master @sanity @api', async ({ request }) => {
         const response = await request.get(Routes.GET_ALL_USERS);
-        expect(response.status(), 'User list should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'User list should return HTTP 200');
 
         const users: User[] = await response.json();
         expect(Array.isArray(users), 'Users should be returned as an array').toBe(true);
@@ -41,7 +41,7 @@ test.describe('Fake Store Users API Tests', () => {
 
     test('GET - User by ID @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_USER_BY_ID.replace('{id}', String(userId)));
-        expect(response.status(), `User ${userId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `User ${userId} should return HTTP 200`);
 
         const user: User = await response.json();
         expect(user, 'The returned user should match the requested ID').toMatchObject({ id: userId });
@@ -50,7 +50,7 @@ test.describe('Fake Store Users API Tests', () => {
 
     test('GET - Users with a limit @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_USERS_WITH_LIMIT.replace('{limit}', String(limit)));
-        expect(response.status(), 'User limit request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'User limit request should return HTTP 200');
 
         const users: User[] = await response.json();
         expect(Array.isArray(users), 'Limited users response should be an array').toBe(true);
@@ -61,7 +61,7 @@ test.describe('Fake Store Users API Tests', () => {
         const direction = order === 'asc' ? 'ascending' : 'descending';
         test(`GET - Users sorted in ${direction} order @master @regression @api`, async ({ request }) => {
             const response = await request.get(Routes.GET_USERS_SORTED.replace('{order}', order));
-            expect(response.status(), `User sort request (${order}) should return HTTP 200`).toBe(200);
+            await expectApiStatus(response, 200, `User sort request (${order}) should return HTTP 200`);
 
             const users: User[] = await response.json();
             expectSortedIds(users, order, 'user');
@@ -71,7 +71,7 @@ test.describe('Fake Store Users API Tests', () => {
     // POST
     test('POST - Create a user @master @regression @api', async ({ request }) => {
         const response = await request.post(Routes.CREATE_USER, { data: createPayload });
-        expect(response.status(), 'User creation should return HTTP 201').toBe(201);
+        await expectApiStatus(response, 201, 'User creation should return HTTP 201');
 
         // The simulated create endpoint returns a generated ID as its only response field.
         const user: { id: number } = await response.json();
@@ -82,14 +82,14 @@ test.describe('Fake Store Users API Tests', () => {
     test('PUT - Update a user @master @regression @api', async ({ request }) => {
         const route = Routes.UPDATE_USER.replace('{id}', String(userId));
         const response = await request.put(route, { data: updatePayload });
-        expect(response.status(), `Updating user ${userId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Updating user ${userId} should return HTTP 200`);
         expect(await response.json(), 'User update should echo the submitted information').toMatchObject(updatePayload);
     });
 
     // DELETE
     test('DELETE - Delete a user @master @regression @api', async ({ request }) => {
         const response = await request.delete(Routes.DELETE_USER.replace('{id}', String(userId)));
-        expect(response.status(), `Deleting user ${userId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Deleting user ${userId} should return HTTP 200`);
 
         const user: User = await response.json();
         expect(user, 'Delete response should identify the requested user').toMatchObject({ id: userId });

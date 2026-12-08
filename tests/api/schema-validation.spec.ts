@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
-import { expectResponseSchema } from '../../utils/apiAssertions';
+import { expectApiStatus, expectResponseSchema } from '../../utils/apiAssertions';
 
 dotenv.config({ quiet: true });
 
@@ -13,7 +13,7 @@ test.describe('Fake Store Carts API Tests', () => {
     // Validate the full GET response, including each item in the products array.
     test('GET - Validate cart response schema @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_CART_BY_ID.replace('{id}', String(cartId)));
-        expect(response.status(), 'Cart schema request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Cart schema request should return HTTP 200');
         expectResponseSchema('cart', await response.json());
     });
 });
@@ -24,7 +24,7 @@ test.describe('Fake Store Products API Tests', () => {
     // Validate the full GET response against the existing product schema.
     test('GET - Validate product response schema @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_PRODUCT_BY_ID.replace('{id}', String(productId)));
-        expect(response.status(), 'Product schema request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Product schema request should return HTTP 200');
         expectResponseSchema('product', await response.json());
     });
 });
@@ -35,7 +35,7 @@ test.describe('Fake Store Users API Tests', () => {
     // Validate the complete GET response, including the nested name and address.
     test('GET - Validate user response schema @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_USER_BY_ID.replace('{id}', String(userId)));
-        expect(response.status(), 'User schema request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'User schema request should return HTTP 200');
         expectResponseSchema('user', await response.json());
     });
 });

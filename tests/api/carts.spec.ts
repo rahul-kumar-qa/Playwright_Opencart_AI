@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
 import { cart as cartData } from '../../testdata/fakestore_api_data.json';
-import { expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
+import { expectApiStatus, expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
 import { createCartPayload, type Cart } from './resource-data';
 
 dotenv.config({ quiet: true });
@@ -35,7 +35,7 @@ test.describe('Fake Store Carts API Tests', () => {
     // GET
     test('GET - All carts @master @sanity @api', async ({ request }) => {
         const response = await request.get(Routes.GET_ALL_CARTS);
-        expect(response.status(), 'Cart list should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Cart list should return HTTP 200');
 
         const carts: Cart[] = await response.json();
         expect(Array.isArray(carts), 'Carts should be returned as an array').toBe(true);
@@ -45,7 +45,7 @@ test.describe('Fake Store Carts API Tests', () => {
 
     test('GET - Cart by ID @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_CART_BY_ID.replace('{id}', String(cartId)));
-        expect(response.status(), `Cart ${cartId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Cart ${cartId} should return HTTP 200`);
 
         const cart: Cart = await response.json();
         expect(cart, 'The returned cart should match the requested ID').toMatchObject({ id: cartId });
@@ -66,7 +66,7 @@ test.describe('Fake Store Carts API Tests', () => {
             .replace('{startdate}', encodeURIComponent(startDate))
             .replace('{enddate}', encodeURIComponent(endDate));
         const response = await request.get(route);
-        expect(response.status(), 'Cart date-range request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Cart date-range request should return HTTP 200');
 
         const carts: Cart[] = await response.json();
         expect(Array.isArray(carts), 'Date-filtered carts should be returned as an array').toBe(true);
@@ -82,7 +82,7 @@ test.describe('Fake Store Carts API Tests', () => {
     test('GET - Carts belonging to a user @master @regression @api', async ({ request }) => {
         const route = Routes.GET_USER_CART.replace('{userId}', String(userId));
         const response = await request.get(route);
-        expect(response.status(), `Carts for user ${userId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Carts for user ${userId} should return HTTP 200`);
 
         const carts: Cart[] = await response.json();
         expect(Array.isArray(carts), 'User carts should be returned as an array').toBe(true);
@@ -93,7 +93,7 @@ test.describe('Fake Store Carts API Tests', () => {
 
     test('GET - Carts with a limit @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_CARTS_WITH_LIMIT.replace('{limit}', String(limit)));
-        expect(response.status(), 'Cart limit request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Cart limit request should return HTTP 200');
 
         const carts: Cart[] = await response.json();
         expect(Array.isArray(carts), 'Limited carts response should be an array').toBe(true);
@@ -104,7 +104,7 @@ test.describe('Fake Store Carts API Tests', () => {
         const direction = order === 'asc' ? 'ascending' : 'descending';
         test(`GET - Carts sorted in ${direction} order @master @regression @api`, async ({ request }) => {
             const response = await request.get(Routes.GET_CARTS_SORTED.replace('{order}', order));
-            expect(response.status(), `Cart sort request (${order}) should return HTTP 200`).toBe(200);
+            await expectApiStatus(response, 200, `Cart sort request (${order}) should return HTTP 200`);
 
             const carts: Cart[] = await response.json();
             expectSortedIds(carts, order, 'cart');
@@ -114,7 +114,7 @@ test.describe('Fake Store Carts API Tests', () => {
     // POST
     test('POST - Create a cart @master @regression @api', async ({ request }) => {
         const response = await request.post(Routes.CREATE_CART, { data: createPayload });
-        expect(response.status(), 'Cart creation should return HTTP 201').toBe(201);
+        await expectApiStatus(response, 201, 'Cart creation should return HTTP 201');
 
         const cart: Cart = await response.json();
         expect(cart, 'Created cart should match the submitted user ID and products').toMatchObject(createPayload);
@@ -125,7 +125,7 @@ test.describe('Fake Store Carts API Tests', () => {
     test('PUT - Update the quantity in a cart @master @regression @api', async ({ request }) => {
         const route = Routes.UPDATE_CART.replace('{id}', String(cartId));
         const response = await request.put(route, { data: updatePayload });
-        expect(response.status(), `Updating cart ${cartId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Updating cart ${cartId} should return HTTP 200`);
 
         expect(await response.json(), 'Updated cart should reflect the requested product quantity')
             .toMatchObject({ id: cartId, ...updatePayload });
@@ -134,7 +134,7 @@ test.describe('Fake Store Carts API Tests', () => {
     // DELETE
     test('DELETE - Delete a cart @master @regression @api', async ({ request }) => {
         const response = await request.delete(Routes.DELETE_CART.replace('{id}', String(cartId)));
-        expect(response.status(), `Deleting cart ${cartId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Deleting cart ${cartId} should return HTTP 200`);
 
         const cart: Cart = await response.json();
         expect(cart, 'Delete response should identify the requested cart').toMatchObject({ id: cartId });

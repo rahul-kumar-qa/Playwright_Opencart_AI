@@ -52,10 +52,11 @@ interface TestData {
     tags: string[];
 }
 
-interface FileGroup {
-    file: string;
-    describes: Map<string, TestData[]>;
-    stats: { passed: number; failed: number; skipped: number; total: number };
+interface TestSummary {
+    latestAttempt: TestData;
+    previousAttempts: TestData[];
+    status: TestData['status'] | 'running';
+    flaky: boolean;
 }
 
 interface SuiteStats {
@@ -64,6 +65,7 @@ interface SuiteStats {
     failed: number;
     skipped: number;
     flaky: number;
+    retries: number;
 }
 
 /* ========== DASHBOARD / CHART DATA INTERFACES ========== */
@@ -114,9 +116,7 @@ interface ChartData {
 type SeverityKey = keyof SeverityCounts;
 
 class CustomReporter implements Reporter {
-    private testResults: TestData[] = [];
-    private fileGroups: Map<string, FileGroup> = new Map();
-    private suiteStats: SuiteStats = { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0 };
+    private testResults = new Map<string, TestSummary>();
     private config!: FullConfig;
     private startTime: Date = new Date();
     private endTime: Date = new Date();
@@ -125,9 +125,7 @@ class CustomReporter implements Reporter {
     private testStepsMap: Map<string, StepData[]> = new Map();
     private testStartTimeMap: Map<string, number> = new Map();
     private testStepCounterMap: Map<string, number> = new Map();
-    private testCounter: number = 0;
     private runningTests: Map<string, TestData> = new Map();
-    private completedTestIds: Set<string> = new Set();
 
     onBegin(config: FullConfig, suite: Suite): void {
         const now = new Date();
@@ -157,14 +155,13 @@ class CustomReporter implements Reporter {
         console.log(`📡 Real-time report: ${this.outputFile}`);
     }
 
-    onTestBegin(test: TestCase): void {
+    onTestBegin(test: TestCase, result: TestResult): void {
         this.testStepsMap.set(test.id, []);
         this.testStartTimeMap.set(test.id, Date.now());
         this.testStepCounterMap.set(test.id, 0);
-        this.testCounter++;
-
-        const testFile = test.location.file.split('/').pop() || '';
+        const testFile = path.basename(test.location.file);
         console.log(`\n▶️  STARTING: ${test.title}`);
+        if (result.retry > 0) console.log(`   🔁 Retry ${result.retry} of ${test.retries}`);
         console.log(`   📁 File: ${testFile}`);
         console.log(`   📍 Suite: ${test.parent.title}`);
         console.log('   ─────────────────────────────────────────────────────');
@@ -177,7 +174,7 @@ class CustomReporter implements Reporter {
         }
 
         this.runningTests.set(test.id, {
-            id: `running-${test.id}`,
+            id: `test-${test.id}-attempt-${result.retry}`,
             title: test.title,
             fullTitle: [...describePath, test.title].join(' › '),
             file: test.location.file,
@@ -185,7 +182,7 @@ class CustomReporter implements Reporter {
             location: `${test.location.file}:${test.location.line}`,
             duration: 0,
             status: 'passed',
-            retry: 0,
+            retry: result.retry,
             screenshots: [],
             steps: [],
             tags: test.tags || [],
@@ -242,36 +239,20 @@ class CustomReporter implements Reporter {
     }
 
     onTestEnd(test: TestCase, result: TestResult): void {
-        this.suiteStats.total++;
-
-        let status: 'passed' | 'failed' | 'skipped' | 'timedOut' = 'passed';
-        let statusIcon = '✅';
-        if (result.status === 'passed') {
-            this.suiteStats.passed++;
-            status = 'passed';
-            statusIcon = '✅';
-        } else if (result.status === 'failed' || result.status === 'timedOut') {
-            this.suiteStats.failed++;
-            status = result.status === 'timedOut' ? 'timedOut' : 'failed';
-            statusIcon = '❌';
-        } else {
-            this.suiteStats.skipped++;
-            status = 'skipped';
-            statusIcon = '⏭️';
-        }
+        const status = result.status === 'interrupted' ? 'skipped' : result.status;
+        const statusIcon = status === 'passed' ? '✅' : status === 'skipped' ? '⏭️' : '❌';
 
         const testTime = this.formatDuration(result.duration);
 
         console.log('   ─────────────────────────────────────────────────────');
-        console.log(`   ${statusIcon} RESULT: ${status.toUpperCase()} | Duration: ${testTime}`);
+        console.log(`   ${statusIcon} ATTEMPT ${result.retry + 1}: ${result.status.toUpperCase()} | Duration: ${testTime}`);
         if (result.error) {
             console.log(`   ⚠️  Error: ${result.error.message?.substring(0, 80)}...`);
         }
-        console.log(`\n   📊 Running Total: ✅ ${this.suiteStats.passed} | ❌ ${this.suiteStats.failed} | ⏭️ ${this.suiteStats.skipped}`);
-
         const currentTestSteps = this.testStepsMap.get(test.id) || [];
         this.associateLogsWithSteps(test, result, currentTestSteps);
 
+        const attachmentId = `${this.runId}_${test.id}_${result.retry}`;
         const screenshots: { name: string; path: string }[] = [];
         const stepScreenshots: Map<string, string> = new Map();
         let videoPath: string | undefined;
@@ -279,7 +260,7 @@ class CustomReporter implements Reporter {
 
         for (const attachment of result.attachments) {
             if (attachment.contentType === 'image/png') {
-                const screenshotName = `screenshot_${this.testCounter}_${screenshots.length + 1}.png`;
+                const screenshotName = `screenshot_${attachmentId}_${screenshots.length + 1}.png`;
                 const destPath = path.join('custom-report', 'screenshots', screenshotName);
                 const destDir = path.dirname(destPath);
                 if (!fs.existsSync(destDir)) {
@@ -301,7 +282,7 @@ class CustomReporter implements Reporter {
             }
 
             if (attachment.contentType === 'video/webm' && attachment.path) {
-                const videoName = `video_${this.testCounter}.webm`;
+                const videoName = `video_${attachmentId}.webm`;
                 const destPath = path.join('custom-report', 'videos', videoName);
                 const destDir = path.dirname(destPath);
                 if (!fs.existsSync(destDir)) {
@@ -316,7 +297,7 @@ class CustomReporter implements Reporter {
             }
 
             if (attachment.name === 'trace' && attachment.path) {
-                const traceName = `trace_${this.testCounter}.zip`;
+                const traceName = `trace_${attachmentId}.zip`;
                 const destPath = path.join('custom-report', 'traces', traceName);
                 const destDir = path.dirname(destPath);
                 if (!fs.existsSync(destDir)) {
@@ -370,12 +351,12 @@ class CustomReporter implements Reporter {
         const tagMatches = test.title.match(/@\w+/g) || [];
 
         const testData: TestData = {
-            id: `test-${test.id}`,
+            id: `test-${test.id}-attempt-${result.retry}`,
             title: test.title,
             fullTitle: [...describePath, test.title].join(' › '),
             file: test.location.file,
             describePath: describePath,
-            location: `${test.location.file.split('/').pop()}:${test.location.line}`,
+            location: `${path.basename(test.location.file)}:${test.location.line}`,
             duration: result.duration,
             status: status,
             retry: result.retry,
@@ -388,32 +369,39 @@ class CustomReporter implements Reporter {
             tags: tagMatches,
         };
 
-        this.testResults.push(testData);
-
-        const fileName = test.location.file;
-        if (!this.fileGroups.has(fileName)) {
-            this.fileGroups.set(fileName, {
-                file: fileName,
-                describes: new Map(),
-                stats: { passed: 0, failed: 0, skipped: 0, total: 0 },
-            });
-        }
-        const fileGroup = this.fileGroups.get(fileName)!;
-        fileGroup.stats.total++;
-        if (status === 'passed') fileGroup.stats.passed++;
-        else if (status === 'failed' || status === 'timedOut') fileGroup.stats.failed++;
-        else fileGroup.stats.skipped++;
-
-        const describeKey = describePath.join(' › ');
-        if (!fileGroup.describes.has(describeKey)) {
-            fileGroup.describes.set(describeKey, []);
-        }
-        fileGroup.describes.get(describeKey)!.push(testData);
+        const previous = this.testResults.get(test.id);
+        const outcome = test.outcome();
+        let finalStatus: TestData['status'] = 'passed';
+        if (outcome === 'skipped') finalStatus = 'skipped';
+        else if (outcome === 'unexpected') finalStatus = status === 'timedOut' ? 'timedOut' : 'failed';
+        this.testResults.set(test.id, {
+            latestAttempt: testData,
+            previousAttempts: previous ? [...previous.previousAttempts, previous.latestAttempt] : [],
+            status: finalStatus,
+            flaky: outcome === 'flaky',
+        });
 
         this.runningTests.delete(test.id);
-        this.completedTestIds.add(test.id);
+        this.testStepsMap.delete(test.id);
+        this.testStartTimeMap.delete(test.id);
+        this.testStepCounterMap.delete(test.id);
+
+        const stats = this.getSuiteStats();
+        console.log(`\n   📊 Running Total: ✅ ${stats.passed} | ❌ ${stats.failed} | ⏭️ ${stats.skipped} | 🔁 ${stats.retries} retries`);
 
         this.updateReportRealTime();
+    }
+
+    private getSuiteStats(): SuiteStats {
+        const stats = { total: this.testResults.size, passed: 0, failed: 0, skipped: 0, flaky: 0, retries: 0 };
+        for (const result of this.testResults.values()) {
+            if (result.status === 'passed') stats.passed++;
+            else if (result.status === 'skipped') stats.skipped++;
+            else stats.failed++;
+            if (result.flaky) stats.flaky++;
+            stats.retries += result.previousAttempts.length;
+        }
+        return stats;
     }
 
     private updateReportRealTime(): void {
@@ -430,36 +418,41 @@ class CustomReporter implements Reporter {
     }
 
     private generateHTMLRealTime(): string {
-        const inProgressTests = Array.from(this.runningTests.values());
-        const originalResults = this.testResults;
-        this.testResults = [...originalResults, ...inProgressTests];
+        const results = new Map(this.testResults);
+        for (const [testId, attempt] of this.runningTests) {
+            const previous = this.testResults.get(testId);
+            results.set(testId, {
+                latestAttempt: attempt,
+                previousAttempts: previous ? [...previous.previousAttempts, previous.latestAttempt] : [],
+                status: 'running',
+                flaky: false,
+            });
+        }
 
-        let html = this.generateHTML();
-
-        this.testResults = originalResults;
-
-        html = html.replace(
+        return this.generateHTML(results.values()).replace(
             '<meta charset="UTF-8">',
             '<meta charset="UTF-8">\n    <meta http-equiv="refresh" content="5">',
         );
 
-        return html;
     }
 
     async onEnd(_result: FullResult): Promise<void> {
         this.endTime = new Date();
         const duration = this.formatDuration(this.endTime.getTime() - this.startTime.getTime());
-        const passRate = this.suiteStats.total > 0
-            ? ((this.suiteStats.passed / this.suiteStats.total) * 100).toFixed(1)
+        const stats = this.getSuiteStats();
+        const passRate = stats.total > 0
+            ? ((stats.passed / stats.total) * 100).toFixed(1)
             : '0';
 
         console.log('\n╔════════════════════════════════════════════════════════════════╗');
         console.log('║                    📊 FINAL TEST SUMMARY                        ║');
         console.log('╠════════════════════════════════════════════════════════════════╣');
-        console.log(`║  ✅ Passed:  ${String(this.suiteStats.passed).padEnd(49)}║`);
-        console.log(`║  ❌ Failed:  ${String(this.suiteStats.failed).padEnd(49)}║`);
-        console.log(`║  ⏭️  Skipped: ${String(this.suiteStats.skipped).padEnd(49)}║`);
-        console.log(`║  📊 Total:   ${String(this.suiteStats.total).padEnd(49)}║`);
+        console.log(`║  ✅ Passed:  ${String(stats.passed).padEnd(49)}║`);
+        console.log(`║  ❌ Failed:  ${String(stats.failed).padEnd(49)}║`);
+        console.log(`║  ⏭️  Skipped: ${String(stats.skipped).padEnd(49)}║`);
+        console.log(`║  📊 Total:   ${String(stats.total).padEnd(49)}║`);
+        console.log(`║  🔁 Retries: ${String(stats.retries).padEnd(49)}║`);
+        console.log(`║  Flaky (passed on retry): ${String(stats.flaky).padEnd(37)}║`);
         console.log('╠════════════════════════════════════════════════════════════════╣');
         console.log(`║  ⏱️  Duration: ${duration.padEnd(47)}║`);
         console.log(`║  📈 Pass Rate: ${(passRate + '%').padEnd(47)}║`);
@@ -541,24 +534,20 @@ class CustomReporter implements Reporter {
         const durationBuckets: DurationBucket[] = bucketDefs.map((b) => ({ label: b.label, count: 0 }));
         const durationTrend: DurationTrendPoint[] = [];
 
-        this.testResults.forEach((test, index) => {
+        for (const { latestAttempt, previousAttempts, status: outcome } of this.testResults.values()) {
             // ---- Status counts ----
-            if (test.status === 'passed') status.passed++;
-            else if (test.status === 'failed') status.failed++;
-            else if (test.status === 'skipped') status.skipped++;
-            else if (test.status === 'timedOut') status.timedOut++;
+            if (outcome === 'running') continue;
+            status[outcome]++;
             // 'broken' / 'unknown' stay at 0 unless TestData.status is extended later.
 
             // ---- Severity counts (grouped bar chart uses passed/failed/skipped/broken) ----
-            const sevKey = this.getSeverityFromTags(test.tags);
+            const sevKey = this.getSeverityFromTags(latestAttempt.tags);
             const sevBucket = severity[sevKey];
-            if (test.status === 'passed') sevBucket.passed++;
-            // timedOut is folded into 'failed' for severity grouping purposes
-            else if (test.status === 'failed' || test.status === 'timedOut') sevBucket.failed++;
-            else if (test.status === 'skipped') sevBucket.skipped++;
+            sevBucket[outcome === 'timedOut' ? 'failed' : outcome]++;
 
             // ---- Duration histogram (seconds) ----
-            const seconds = test.duration / 1000;
+            const duration = previousAttempts.reduce((total, attempt) => total + attempt.duration, latestAttempt.duration);
+            const seconds = duration / 1000;
             const bucketDef =
                 bucketDefs.find((b) => seconds >= b.min && seconds < b.max) || bucketDefs[bucketDefs.length - 1];
             const histBucket = durationBuckets.find((d) => d.label === bucketDef.label);
@@ -566,13 +555,13 @@ class CustomReporter implements Reporter {
 
             // ---- Duration trend (execution order) ----
             durationTrend.push({
-                order: index + 1,
+                order: durationTrend.length + 1,
                 duration: Number(seconds.toFixed(2)),
-                title: test.title,
+                title: latestAttempt.title,
             });
-        });
+        }
 
-        const total = this.testResults.length;
+        const total = this.testResults.size;
         const passRate = total > 0 ? Math.round((status.passed / total) * 100) : 0;
 
         return { status, passRate, severity, durationBuckets, durationTrend };
@@ -1020,7 +1009,7 @@ class CustomReporter implements Reporter {
         fs.writeFileSync(path.join(reportDir, 'history.html'), historyHtml);
     }
 
-    private generateHTML(): string {
+    private generateHTML(results: Iterable<TestSummary> = this.testResults.values()): string {
         const browserName = this.config.projects[0]?.name || 'chrome';
         const platform = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows' : 'Linux';
 
@@ -1047,7 +1036,7 @@ class CustomReporter implements Reporter {
         ${this.generateSuiteStatus()}
         ${this.generateRunStatus()}
         ${this.generateFilters()}
-        ${this.generateTestTable()}
+        ${this.generateTestTable(results)}
     </div>
 
     <div id="screenshotModal" class="modal">
@@ -1069,28 +1058,37 @@ class CustomReporter implements Reporter {
     private generateMetaSection(browserName: string, platform: string): string {
         const env = process.env.TEST_ENV || 'QA';
         const totalDuration = this.endTime.getTime() - this.startTime.getTime();
-        const passRate = this.suiteStats.total > 0
-            ? ((this.suiteStats.passed / this.suiteStats.total) * 100).toFixed(1)
+        const stats = this.getSuiteStats();
+        const passRate = stats.total > 0
+            ? ((stats.passed / stats.total) * 100).toFixed(1)
             : '0';
 
         return `
         <!-- Stats Dashboard -->
         <div class="stats-dashboard">
             <div class="stat-card">
-                <div class="stat-value">${this.suiteStats.total}</div>
+                <div class="stat-value">${stats.total}</div>
                 <div class="stat-label">Total Tests</div>
             </div>
             <div class="stat-card passed">
-                <div class="stat-value">${this.suiteStats.passed}</div>
+                <div class="stat-value">${stats.passed}</div>
                 <div class="stat-label">Passed</div>
             </div>
             <div class="stat-card failed">
-                <div class="stat-value">${this.suiteStats.failed}</div>
+                <div class="stat-value">${stats.failed}</div>
                 <div class="stat-label">Failed</div>
             </div>
             <div class="stat-card skipped">
-                <div class="stat-value">${this.suiteStats.skipped}</div>
+                <div class="stat-value">${stats.skipped}</div>
                 <div class="stat-label">Skipped</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.retries}</div>
+                <div class="stat-label">Retries</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">${stats.flaky}</div>
+                <div class="stat-label">Flaky (passed on retry)</div>
             </div>
             <div class="stat-card">
                 <div class="stat-value">${passRate}%</div>
@@ -1161,7 +1159,7 @@ class CustomReporter implements Reporter {
         </div>`;
     }
 
-    private generateTestTable(): string {
+    private generateTestTable(results: Iterable<TestSummary>): string {
         let html = '<div class="test-table-container">';
 
         html += `
@@ -1188,10 +1186,11 @@ class CustomReporter implements Reporter {
 
         let serialNo = 1;
 
-        for (const test of this.testResults) {
-            const statusClass = test.status === 'passed' ? 'passed' : test.status === 'failed' || test.status === 'timedOut' ? 'failed' : 'skipped';
-            const statusText = test.status === 'passed' ? 'Passed' : test.status === 'failed' || test.status === 'timedOut' ? 'Failed' : 'Skipped';
-            const duration = this.formatDuration(test.duration);
+        for (const { latestAttempt: test, previousAttempts, status, flaky } of results) {
+            const statusClass = status === 'timedOut' ? 'failed' : status;
+            const statusText = flaky ? 'Flaky' : this.formatStatus(status);
+            const durationMs = previousAttempts.reduce((total, attempt) => total + attempt.duration, test.duration);
+            const duration = this.formatDuration(durationMs);
             const tagsData = test.tags.join(',').toLowerCase();
 
             const testGroup = test.tags.find(t => t.includes('P0') || t.includes('P1') || t.includes('P2')) ||
@@ -1200,7 +1199,7 @@ class CustomReporter implements Reporter {
             const author = process.env.TEST_AUTHOR || 'QA';
 
             const testStartTime = new Date(this.startTime.getTime());
-            const testEndTime = new Date(testStartTime.getTime() + test.duration);
+            const testEndTime = new Date(testStartTime.getTime() + durationMs);
 
             const firstScreenshot = test.screenshots[0]?.path || (test.steps.find(s => s.screenshot)?.screenshot) || '';
 
@@ -1218,7 +1217,10 @@ class CustomReporter implements Reporter {
                     <td class="col-starttime">${this.formatTime(testStartTime)}</td>
                     <td class="col-endtime">${this.formatTime(testEndTime)}</td>
                     <td class="col-duration">${duration}</td>
-                    <td class="col-status"><span class="status-badge ${statusClass}">${statusText}</span></td>
+                    <td class="col-status">
+                        <span class="status-badge ${statusClass}">${statusText}</span>
+                        ${test.retry > 0 ? `<div>${test.retry} ${test.retry === 1 ? 'retry' : 'retries'}</div>` : ''}
+                    </td>
                     <td class="col-screenshot">
                         ${firstScreenshot ? `<a href="${firstScreenshot}" target="_blank" class="screenshot-link">📷 View</a>` : 'N/A'}
                     </td>
@@ -1232,6 +1234,12 @@ class CustomReporter implements Reporter {
                 <tr class="test-detail-row" id="detail-row-${test.id}" style="display: none;">
                     <td colspan="14">
                         <div class="test-detail" id="detail-${test.id}">
+                            ${previousAttempts.map(attempt => `
+                                <details>
+                                    <summary>Attempt ${attempt.retry + 1} · ${this.formatStatus(attempt.status)}</summary>
+                                    ${this.generateTestDetailPanel(attempt)}
+                                </details>`).join('')}
+                            ${previousAttempts.length ? `<h4>Attempt ${test.retry + 1} · ${this.formatStatus(status === 'running' ? status : test.status)}</h4>` : ''}
                             ${this.generateTestDetailPanel(test)}
                         </div>
                     </td>
@@ -1246,6 +1254,10 @@ class CustomReporter implements Reporter {
         </div>`;
 
         return html;
+    }
+
+    private formatStatus(status: TestSummary['status']): string {
+        return status === 'timedOut' ? 'Timed out' : status.charAt(0).toUpperCase() + status.slice(1);
     }
 
     private generateTestDetailPanel(test: TestData): string {

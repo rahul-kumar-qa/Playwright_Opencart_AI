@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
-import { expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
+import { expectApiStatus, expectPositiveId, expectSortedIds } from '../../utils/apiAssertions';
 import { productPayloads, type Product } from './resource-data';
 
 dotenv.config({ quiet: true });
@@ -28,7 +28,7 @@ test.describe('Fake Store Products API Tests', () => {
     // GET
     test('GET - All products @master @sanity @api', async ({ request }) => {
         const response = await request.get(Routes.GET_ALL_PRODUCTS);
-        expect(response.status(), 'Product list should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Product list should return HTTP 200');
 
         const products: Product[] = await response.json();
         expect(Array.isArray(products), 'Products should be returned as an array').toBe(true);
@@ -38,7 +38,7 @@ test.describe('Fake Store Products API Tests', () => {
 
     test('GET - Product by ID @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_PRODUCT_BY_ID.replace('{id}', String(productId)));
-        expect(response.status(), `Product ${productId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Product ${productId} should return HTTP 200`);
 
         const product: Product = await response.json();
         expect(product, 'The returned product should match the requested ID').toMatchObject({ id: productId });
@@ -47,7 +47,7 @@ test.describe('Fake Store Products API Tests', () => {
 
     test('GET - Products with a limit @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_PRODUCTS_WITH_LIMIT.replace('{limit}', String(limit)));
-        expect(response.status(), 'Product limit request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Product limit request should return HTTP 200');
 
         const products: Product[] = await response.json();
         expect(Array.isArray(products), 'Limited products response should be an array').toBe(true);
@@ -59,7 +59,7 @@ test.describe('Fake Store Products API Tests', () => {
         const direction = order === 'asc' ? 'ascending' : 'descending';
         test(`GET - Products sorted in ${direction} order @master @regression @api`, async ({ request }) => {
             const response = await request.get(Routes.GET_PRODUCTS_SORTED.replace('{order}', order));
-            expect(response.status(), `Product sort request (${order}) should return HTTP 200`).toBe(200);
+            await expectApiStatus(response, 200, `Product sort request (${order}) should return HTTP 200`);
 
             const products: Product[] = await response.json();
             expectSortedIds(products, order, 'product');
@@ -68,7 +68,7 @@ test.describe('Fake Store Products API Tests', () => {
 
     test('GET - All product categories @master @regression @api', async ({ request }) => {
         const response = await request.get(Routes.GET_ALL_CATEGORIES);
-        expect(response.status(), 'Product categories request should return HTTP 200').toBe(200);
+        await expectApiStatus(response, 200, 'Product categories request should return HTTP 200');
 
         const categories: string[] = await response.json();
         expect(Array.isArray(categories), 'Categories should be returned as an array').toBe(true);
@@ -83,7 +83,7 @@ test.describe('Fake Store Products API Tests', () => {
         // Encode the category as one URL path segment.
         const route = Routes.GET_PRODUCTS_BY_CATEGORY.replace('{category}', encodeURIComponent(category));
         const response = await request.get(route);
-        expect(response.status(), `Products in category "${category}" should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Products in category "${category}" should return HTTP 200`);
 
         const products: Product[] = await response.json();
         expect(Array.isArray(products), 'Products by category should be returned as an array').toBe(true);
@@ -96,7 +96,7 @@ test.describe('Fake Store Products API Tests', () => {
     // POST
     test('POST - Create a product @master @regression @api', async ({ request }) => {
         const response = await request.post(Routes.CREATE_PRODUCT, { data: createPayload });
-        expect(response.status(), 'Product creation should return HTTP 201').toBe(201);
+        await expectApiStatus(response, 201, 'Product creation should return HTTP 201');
 
         const product: Product = await response.json();
         expect(product, 'Created product should contain the submitted fields').toMatchObject(createPayload);
@@ -107,7 +107,7 @@ test.describe('Fake Store Products API Tests', () => {
     test('PUT - Update a product @master @regression @api', async ({ request }) => {
         const route = Routes.UPDATE_PRODUCT.replace('{id}', String(productId));
         const response = await request.put(route, { data: updatePayload });
-        expect(response.status(), `Updating product ${productId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Updating product ${productId} should return HTTP 200`);
 
         const product: Product = await response.json();
         expect(product, 'Update should echo the requested product ID and updated fields')
@@ -117,7 +117,7 @@ test.describe('Fake Store Products API Tests', () => {
     // DELETE
     test('DELETE - Delete a product @master @regression @api', async ({ request }) => {
         const response = await request.delete(Routes.DELETE_PRODUCT.replace('{id}', String(productId)));
-        expect(response.status(), `Deleting product ${productId} should return HTTP 200`).toBe(200);
+        await expectApiStatus(response, 200, `Deleting product ${productId} should return HTTP 200`);
 
         const product: Product = await response.json();
         expect(product, 'Delete response should identify the requested product').toMatchObject({ id: productId });

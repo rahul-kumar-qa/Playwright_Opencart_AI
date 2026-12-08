@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 import { Routes } from '../../api/endpoints/routes';
 import { RandomDataUtil } from '../../utils/dataGenerator';
+import { expectApiStatus } from '../../utils/apiAssertions';
 
 const { parsed } = dotenv.config({ quiet: true });
 
@@ -23,7 +24,7 @@ test.describe('Fake Store Authentication API Tests', () => {
         }
 
         const response = await request.post(Routes.AUTH_LOGIN, { data: { username, password } });
-        expect(response.status(), 'Valid login should return HTTP 201').toBe(201);
+        await expectApiStatus(response, 201, 'Valid login should return HTTP 201');
 
         const body: { token?: unknown } = await response.json();
         const token = body?.token;
@@ -33,7 +34,7 @@ test.describe('Fake Store Authentication API Tests', () => {
 
     test('POST - Reject invalid credentials @master @regression @api', async ({ request }) => {
         const response = await request.post(Routes.AUTH_LOGIN, { data: RandomDataUtil.generateInvalidLoginPayload() });
-        expect(response.status(), 'Invalid login should return HTTP 401').toBe(401);
+        await expectApiStatus(response, 401, 'Invalid login should return HTTP 401');
         // The 401 body is the error message itself.
         expect(await response.text(), 'Invalid login should return the documented error message')
             .toBe('username or password is incorrect');

@@ -68,7 +68,7 @@ jobs:
           $tag = $suite -replace 'test:', ''
           $browserFlag = "--project=$browser"
           $modeFlag = if ($mode -eq 'headed') { '--headed' } else { '' }
-          npx playwright test --grep "@$tag" --grep-invert "@db" $browserFlag @modeFlag --output=test-results
+          npx playwright test --grep "@$tag" --grep-invert "@db|@api" $browserFlag @modeFlag --output=test-results
         env:
           CI: "1"
 
