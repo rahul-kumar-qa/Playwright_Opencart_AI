@@ -110,7 +110,7 @@ pipeline {
           def modeFlag = params.MODE == 'headed' ? '--headed' : ''
 
           // Exclude database tests for the live application
-          powershell "npm run ${suite} -- ${browserFlag} ${modeFlag} --grep-invert '@db'"
+          bat "npm run ${suite} -- ${browserFlag} ${modeFlag} --grep-invert @db"
         }
       }
     }
