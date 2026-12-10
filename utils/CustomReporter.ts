@@ -118,6 +118,7 @@ type SeverityKey = keyof SeverityCounts;
 class CustomReporter implements Reporter {
     private testResults = new Map<string, TestSummary>();
     private config!: FullConfig;
+    private browserLabel = '';
     private startTime: Date = new Date();
     private endTime: Date = new Date();
     private outputFile: string = 'custom-report/index.html';
@@ -133,7 +134,15 @@ class CustomReporter implements Reporter {
         this.outputFile = `custom-report/report_${this.runId}.html`;
         this.config = config;
         this.startTime = new Date();
-        const totalTests = suite.allTests().length;
+        const tests = suite.allTests();
+        const totalTests = tests.length;
+        const browserNames = new Set<string>();
+        for (const test of tests) {
+            const use = test.parent.project()?.use;
+            const browserName = use?.browserName ?? use?.defaultBrowserType;
+            if (browserName) browserNames.add(browserName);
+        }
+        this.browserLabel = [...browserNames].join(', ');
 
         console.log('\n╔════════════════════════════════════════════════════════════════╗');
         console.log('║        🎭 PLAYWRIGHT AUTOMATION - OPENCART         ║');
@@ -1010,7 +1019,6 @@ class CustomReporter implements Reporter {
     }
 
     private generateHTML(results: Iterable<TestSummary> = this.testResults.values()): string {
-        const browserName = this.config.projects[0]?.name || 'chrome';
         const platform = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows' : 'Linux';
 
         return `<!DOCTYPE html>
@@ -1031,7 +1039,7 @@ class CustomReporter implements Reporter {
     </div>
 
     <div class="container">
-        ${this.generateMetaSection(browserName, platform)}
+        ${this.generateMetaSection(platform)}
         ${this.generateDashboard()}
         ${this.generateSuiteStatus()}
         ${this.generateRunStatus()}
@@ -1055,7 +1063,7 @@ class CustomReporter implements Reporter {
 </html>`;
     }
 
-    private generateMetaSection(browserName: string, platform: string): string {
+    private generateMetaSection(platform: string): string {
         const env = process.env.TEST_ENV || 'QA';
         const totalDuration = this.endTime.getTime() - this.startTime.getTime();
         const stats = this.getSuiteStats();
@@ -1108,7 +1116,7 @@ class CustomReporter implements Reporter {
             </div>
             <div class="meta-item">
                 <span class="meta-label">Browser</span>
-                <span class="browser-badge">🌍 ${browserName}</span>
+                <span class="browser-badge">🌍 ${this.escapeHtml(this.browserLabel || 'N/A')}</span>
             </div>
             <div class="meta-item">
                 <span class="meta-label">Platform</span>
