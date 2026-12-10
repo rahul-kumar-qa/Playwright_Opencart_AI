@@ -1,12 +1,12 @@
 
- // Jenkinsfile.windows
+ // Jenkinsfile
 // Declarative Jenkins pipeline for Windows build agents
 
 /*
 Pipeline Stages:
 1. Checkout source code from GitHub.
 2. Install project dependencies using npm ci.
-3. Install Playwright Chromium browser and configure .env.
+3. Install the selected Playwright browser and configure .env.
 4. Run the selected test suite, excluding database tests.
 5. Archive and publish test reports.
 6. Send project-specific email notifications.
@@ -42,7 +42,7 @@ pipeline {
 
     choice(
       name: 'BROWSER',
-      choices: ['chromium'],
+      choices: ['chromium', 'firefox', 'webkit'],
       description: 'Select the browser for tests'
     )
 
@@ -91,7 +91,7 @@ pipeline {
 
     stage('🤖 Install Playwright Browsers & Dependencies') {
       steps {
-        powershell 'npx playwright install chromium'
+        powershell "npx playwright install ${params.BROWSER}"
 
         // Create .env only if it does not already exist
         powershell '''
